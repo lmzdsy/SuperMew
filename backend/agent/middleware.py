@@ -51,6 +51,7 @@ from backend.providers import (
     ProviderPolicy,
     provider_executor,
 )
+from backend.rag.citation_guard import CitationGuard
 from backend.tools.contracts import ToolResultV1, new_tool_failure
 from backend.web_research.citations import WebSourceLedgerError
 
@@ -1068,6 +1069,16 @@ class LoopDetectionMiddleware(AgentMiddleware):
 
 
 class TerminalResponseMiddleware(AgentMiddleware):
+    def __init__(self, *, citation_guard: CitationGuard | None = None) -> None:
+        self.citation_guard = citation_guard
+
+    @staticmethod
+    def _last_user_text(messages: Sequence[BaseMessage]) -> str:
+        for message in reversed(messages):
+            if isinstance(message, HumanMessage):
+                return _message_text(message)
+        return ""
+
     async def aafter_agent(
         self, state: AgentState, runtime: Runtime[AgentRuntimeContext]
     ) -> dict[str, list[AIMessage]] | None:
@@ -1076,6 +1087,7 @@ class TerminalResponseMiddleware(AgentMiddleware):
         if not messages or not isinstance(messages[-1], AIMessage):
             return None
         content = messages[-1].text
+        changed = False
         if context.request_context.web_research_requires_source_rendering():
             try:
                 rendered = context.request_context.render_web_source_citations(content)
@@ -1100,7 +1112,36 @@ class TerminalResponseMiddleware(AgentMiddleware):
                 source_count=context.request_context.web_source_count(),
             )
             if rendered != content:
-                return {"messages": [AIMessage(content=rendered)]}
+                content = rendered
+                changed = True
+        guard = self.citation_guard
+        rag_trace = context.request_context.rag_trace_snapshot()
+        if guard is not None and guard.enabled and rag_trace:
+            documents = rag_trace.get("retrieved_chunks") or []
+            if isinstance(documents, list):
+                outcome = await guard.arun(
+                    answer=content,
+                    question=self._last_user_text(messages),
+                    documents=[item for item in documents if isinstance(item, dict)],
+                )
+                trace_fields = outcome.trace_fields(mode=guard.mode)
+                context.request_context.annotate_rag_trace(trace_fields)
+                context.record_trace(
+                    "rag.citation_guard.completed",
+                    citation_guard_status=outcome.status,
+                    citation_guard_claim_count=outcome.metrics.claim_count,
+                    citation_guard_violation_count=outcome.metrics.violation_count,
+                    citation_guard_repair_attempted=outcome.repair_attempted,
+                    citation_guard_repair_applied=outcome.repair_applied,
+                    citation_guard_fallback_applied=outcome.fallback_applied,
+                    citation_guard_elapsed_ms=outcome.elapsed_ms,
+                    citation_guard_error_code=outcome.error_code,
+                )
+                if outcome.changed:
+                    content = outcome.content
+                    changed = True
+        if changed:
+            return {"messages": [AIMessage(content=content)]}
         return None
 
 
@@ -1116,7 +1157,11 @@ class RunModelCallLimitMiddleware(ModelCallLimitMiddleware):
         return super().before_model(state, runtime)
 
 
-def build_default_middleware(budget: RuntimeBudget) -> tuple[AgentMiddleware, ...]:
+def build_default_middleware(
+    budget: RuntimeBudget,
+    *,
+    citation_guard: CitationGuard | None = None,
+) -> tuple[AgentMiddleware, ...]:
     return (
         RequestContextMiddleware(),
         RuntimeTracingMiddleware(),
@@ -1137,5 +1182,5 @@ def build_default_middleware(budget: RuntimeBudget) -> tuple[AgentMiddleware, ..
             exit_behavior="error",
         ),
         LoopDetectionMiddleware(),
-        TerminalResponseMiddleware(),
+        TerminalResponseMiddleware(citation_guard=citation_guard),
     )

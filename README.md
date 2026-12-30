@@ -86,6 +86,7 @@ uv run --locked python -m backend.tools.registry_cli validate
 1. **写入与发布。** 文档按页或章节分为三级，HTML 标题与每层首段一起保存。L3 叶子进入 [Milvus](backend/indexing/milvus_client.py)，L1、L2 父块写入 [PostgreSQL](backend/indexing/parent_chunk_store.py)。短章节的 L2 若与所属 L1 完全相同，数据库和缓存各存一份父块正文，两个层级保留各自的 ID。[发布流程](backend/documents/publication.py)核对文件、父块和向量后，在数据库事务中切换可见版本。构建失败时，上一版仍可检索。
 2. **召回与合并。** 先确定当前可见的文档版本。Milvus 同时用 Granite 的 384 维向量和原生 BM25 进行检索，RRF 按排名融合两路结果。多个叶子指向同一父段落时，按阈值逐级合并。Redis 批量读取父块，缺失的部分统一从 PostgreSQL 回填。
 3. **判断与回答。** 可选 [Rerank](backend/rag/reranking.py) 给合并后的候选重新排序。重排服务异常时保留召回次序，跳过精排阈值。首轮问题明确且证据充分时，System One 可以提前完成判断。其余情况由 Grader 判断证据。单问题检索最多做一次 Step-back 或 HyDE 改写，并行分支把部分证据交给合并节点。组装上下文时，放不下的长段落会被跳过，其他段落保留桌面端的引用编号。
+4. **可选引用守卫。** `RAG_CITATION_GUARD_MODE` 支持 `off`、`audit`、`enforce`。`audit` 只在回答发布前逐条审查事实 claim 是否有有效引用及证据是否真正支持，并把计数写入 `rag_trace`；`enforce` 遇到部分支持、错引或无引用时，使用原文证据最多修复一次，修复失败则暂不发布。校验器只接收结构化结论，不把模型推理或原始证据副本写入 trace。实现见[citation_guard.py](backend/rag/citation_guard.py)。
 
 **三个序号各自表示什么？** `rrf_rank` 是本次查询在单个 Milvus 集合里的名次，合并后的父块沿用得分最高的叶子的名次。`candidate_rank` 是该分支合并后、送去重排前的位置。回答里的 `[n]` 则始终指向最后引用列表的第 n 个段落。多分支轮流贡献候选，同一块只占第一次出现的位置，保留获选分支的整条分数记录。见[候选合并](backend/rag/utils.py)和[引用编号](backend/rag/evidence.py)。
 

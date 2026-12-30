@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -113,6 +113,26 @@ class RunRequestContext:
             context = self._rag_trace
             self._rag_trace = None
             return context
+
+    def has_rag_trace(self) -> bool:
+        with self._lock:
+            return bool(self._active and self._rag_trace)
+
+    def rag_trace_snapshot(self) -> Optional[dict]:
+        with self._lock:
+            if not self._active or self._rag_trace is None:
+                return None
+            return dict(self._rag_trace)
+
+    def annotate_rag_trace(self, fields: Mapping[str, object]) -> None:
+        """Merge bounded verification metadata without replacing retrieval evidence."""
+
+        with self._lock:
+            if not self._active or self._rag_trace is None:
+                return
+            merged = normalize_rag_trace({**self._rag_trace, **dict(fields)})
+            if merged is not None:
+                self._rag_trace = merged
 
     def has_pending_clarification(self) -> bool:
         with self._lock:

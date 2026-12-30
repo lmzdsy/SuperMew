@@ -129,6 +129,25 @@ class RagSubTrace(StrictSchema):
     sub_questions: Optional[List[str]] = None
     sub_agent_count: Optional[int] = None
     synthesis_merged_count: Optional[int] = None
+    # 最终回答的 claim-level 引用校验
+    citation_guard_mode: Optional[Literal["off", "audit", "enforce"]] = None
+    citation_guard_status: Optional[str] = None
+    citation_guard_claim_count: Optional[int] = Field(default=None, ge=0)
+    citation_guard_supported_count: Optional[int] = Field(default=None, ge=0)
+    citation_guard_partial_count: Optional[int] = Field(default=None, ge=0)
+    citation_guard_unsupported_count: Optional[int] = Field(default=None, ge=0)
+    citation_guard_uncited_count: Optional[int] = Field(default=None, ge=0)
+    citation_guard_violation_count: Optional[int] = Field(default=None, ge=0)
+    citation_guard_support_rate: Optional[float] = Field(
+        default=None,
+        ge=0,
+        le=1,
+    )
+    citation_guard_repair_attempted: Optional[bool] = None
+    citation_guard_repair_applied: Optional[bool] = None
+    citation_guard_fallback_applied: Optional[bool] = None
+    citation_guard_elapsed_ms: Optional[int] = Field(default=None, ge=0)
+    citation_guard_error_code: Optional[str] = None
 
 
 class RagTrace(RagSubTrace):

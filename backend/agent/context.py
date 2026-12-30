@@ -53,6 +53,7 @@ class AgentRuntimeContext:
     tool_session: ToolSession | None = None
     skill_session: SkillActivationSession | None = None
     direct_knowledge_search: bool = False
+    citation_guard_enforce: bool = False
     guardrail: ToolGuardrail | None = None
     deadline_at: float | None = None
     current_date: str = field(

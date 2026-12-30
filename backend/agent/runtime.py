@@ -80,6 +80,10 @@ class AgentRuntime:
         return bool(
             (active is not None and active.name == "web-research")
             or self.context.request_context.web_research_requires_source_rendering()
+            or (
+                self.context.citation_guard_enforce
+                and self.context.request_context.has_rag_trace()
+            )
         )
 
     async def _prepare(self, request: AgentRuntimeInput) -> AgentRuntimeInput:

@@ -114,6 +114,28 @@ class RagSettings(_EnvSettings):
         ge=128,
         validation_alias="RAG_GRADER_MAX_DOCUMENT_CHARACTERS",
     )
+    citation_guard_mode: Literal["off", "audit", "enforce"] = Field(
+        default="off",
+        validation_alias="RAG_CITATION_GUARD_MODE",
+    )
+    citation_guard_timeout_seconds: float = Field(
+        default=15.0,
+        gt=0,
+        le=120,
+        validation_alias="RAG_CITATION_GUARD_TIMEOUT_SECONDS",
+    )
+    citation_guard_max_claims: int = Field(
+        default=12,
+        ge=1,
+        le=32,
+        validation_alias="RAG_CITATION_GUARD_MAX_CLAIMS",
+    )
+    citation_guard_max_evidence_characters: int = Field(
+        default=12_000,
+        ge=1_024,
+        le=60_000,
+        validation_alias="RAG_CITATION_GUARD_MAX_EVIDENCE_CHARACTERS",
+    )
 
 
 class EmbeddingSettings(_EnvSettings):

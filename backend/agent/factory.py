@@ -14,6 +14,7 @@ from backend.agent.runtime import AgentRuntime, CompiledAgent
 from backend.runs.request_context import RunRequestContext
 from backend.core.errors import AppError, ErrorCode
 from backend.core.settings import AppSettings, get_settings
+from backend.rag.citation_guard import CitationGuard, CitationGuardMode
 from backend.guardrails import (
     DEFAULT_GUARDRAIL_POLICY,
     GuardrailPolicy,
@@ -281,6 +282,12 @@ class AgentRuntimeFactory:
         on_skill_activate: Callable[[ActivatedSkill], None] | None = None,
     ) -> AgentRuntime:
         budget = self.budget()
+        rag_settings = getattr(self.settings, "rag", None)
+        citation_guard_mode: CitationGuardMode = getattr(
+            rag_settings,
+            "citation_guard_mode",
+            "off",
+        )
         remaining = (
             self.settings.runs.default_deadline_seconds
             if deadline_seconds is None
@@ -317,6 +324,7 @@ class AgentRuntimeFactory:
             approval_grant=approval_grant,
             guardrail=self.guardrail_factory(self.guardrail_policy),
             budget=budget,
+            citation_guard_enforce=citation_guard_mode == "enforce",
             deadline_at=time.monotonic() + remaining,
         )
         request_context.configure_provider_runtime(deadline_at=context.deadline_at)
@@ -376,11 +384,27 @@ class AgentRuntimeFactory:
             self._raise_skill_access_error(exc)
 
         answer_model = self.models.get(ModelRole.ANSWER)
+        citation_guard = None
+        if citation_guard_mode != "off" and rag_settings is not None:
+            citation_guard = CitationGuard.from_models(
+                mode=citation_guard_mode,
+                verifier_model=self.models.get(ModelRole.GRADER),
+                repair_model=answer_model,
+                structured_output_method=self.settings.models.structured_output_method,
+                timeout_seconds=rag_settings.citation_guard_timeout_seconds,
+                maximum_claims=rag_settings.citation_guard_max_claims,
+                maximum_evidence_characters=(
+                    rag_settings.citation_guard_max_evidence_characters
+                ),
+            )
         agent = self.agent_builder(
             model=answer_model,
             tools=list(tool_session.tools),
             system_prompt=SYSTEM_PROMPT,
-            middleware=build_default_middleware(budget),
+            middleware=build_default_middleware(
+                budget,
+                citation_guard=citation_guard,
+            ),
             context_schema=AgentRuntimeContext,
             name="supermew_agent",
         )
